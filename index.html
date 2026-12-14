@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>오늘의 단어</title>
+<style>
+  body { margin: 0; background: #050505; color: #ececec; font: 15px/1.5 system-ui, "Malgun Gothic", sans-serif; padding: 16px 12px 40px; }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 17px; margin: 0 0 10px; }
+  h2 { font-size: 13px; color: #ff7a1a; margin: 18px 0 8px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font: inherit; color: inherit; background: #1b1b1b; border: 1px solid #333; border-radius: 9px; padding: 8px 12px; }
+  .note { font-size: 13px; color: #e3a89e; margin: 10px 0; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { background: #121212; border: 1px solid transparent; border-radius: 10px; padding: 11px 12px; margin-bottom: 7px; }
+  li.playing { border-color: #ff7a1a; }
+  .wd { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+  .py { font-size: 14px; color: #ff9d52; margin-left: 8px; font-weight: 400; }
+  .mn { color: #cfcfcf; }
+  .ex { font-size: 14px; margin-top: 7px; border-top: 1px solid #242424; padding-top: 7px; }
+  .expy { font-size: 12.5px; color: #8b8b8b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title">오늘의 단어</h1>
+  <div class="bar">
+    <button id="all">▶ 전체 듣기</button>
+    <button id="stop">■ 정지</button>
+    <button id="slow">속도: 보통</button>
+    <button id="ext" hidden>브라우저로 열기</button>
+  </div>
+  <div class="note" id="note"></div>
+  <div id="list"></div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var TTS = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  var rate = 0.9, items = [], run = 0;
+
+  function note(s) { $('note').textContent = s; }
+  function el(tag, cls, text) {                 // 링크에서 온 값은 textContent 로만 넣는다
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+
+  // 카카오톡 안의 브라우저는 음성 읽기가 안 될 수 있어 외부 브라우저 열기를 제공
+  if (/KAKAOTALK/i.test(navigator.userAgent)) {
+    $('ext').hidden = false;
+    $('ext').onclick = function () {
+      location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href);
+    };
+    note('소리가 안 나면 [브라우저로 열기]를 누르세요.');
+  } else if (!TTS) {
+    note('이 브라우저는 음성 읽기를 지원하지 않습니다. Chrome 이나 Safari 로 여세요.');
+  }
+
+  function stop() {
+    run++;
+    if (TTS) speechSynthesis.cancel();
+    items.forEach(function (it) { it.li.classList.remove('playing'); });
+  }
+
+  // 예문 끝의 (한국어 해석)은 읽지 않는다
+  function speakable(s) { return s.replace(/\s*[(（][^()（）]*[가-힣][^()（）]*[)）]\s*$/, ''); }
+
+  function play(queue) {
+    if (!TTS) return;
+    stop();
+    var mine = run;
+    queue.forEach(function (it) {
+      [it.word, speakable(it.ex)].forEach(function (text) {
+        if (!text) return;
+        var u = new SpeechSynthesisUtterance(text);
+        u.lang = /[一-鿿]/.test(it.word) ? 'zh-CN' : 'en-US';
+        var want = u.lang.slice(0, 2);
+        var v = speechSynthesis.getVoices().filter(function (x) {
+          return x.lang.replace('_', '-').indexOf(want) === 0 && !(want === 'zh' && /HK|yue/i.test(x.lang));
+        });
+        var exact = v.filter(function (x) { return x.lang.replace('_', '-') === u.lang; });
+        if (exact[0] || v[0]) u.voice = exact[0] || v[0];
+        u.rate = rate;
+        u.onstart = function () {
+          if (mine !== run) return;
+          items.forEach(function (o) { o.li.classList.toggle('playing', o === it); });
+        };
+        u.onend = function () { if (mine === run) it.li.classList.remove('playing'); };
+        speechSynthesis.speak(u);
+      });
+    });
+  }
+
+  function render(data) {
+    $('title').textContent = data.t;
+    document.title = data.t;
+    var box = $('list'), ul = null, group = null;
+    box.textContent = '';
+    items = [];
+    data.w.forEach(function (w) {               // [구분, 단어, 병음, 뜻, 예문, 예문병음]
+      if (w[0] !== group) {
+        group = w[0];
+        box.appendChild(el('h2', '', group));
+        ul = box.appendChild(el('ul'));
+      }
+      var li = ul.appendChild(el('li'));
+      var head = li.appendChild(el('div', 'wd', w[1]));
+      if (w[2]) head.appendChild(el('span', 'py', w[2]));
+      li.appendChild(el('div', 'mn', w[3]));
+      if (w[4]) li.appendChild(el('div', 'ex', w[4]));
+      if (w[5]) li.appendChild(el('div', 'expy', w[5]));
+      var it = { li: li, word: w[1], ex: w[4] || '' };
+      li.onclick = function () { play([it]); };
+      items.push(it);
+    });
+  }
+
+  function load() {
+    stop();
+    var m = location.hash.match(/^#d=([A-Za-z0-9_-]+)/);
+    if (!m) return note('카카오톡에서 받은 메시지를 눌러 열어 주세요.');
+    if (!window.DecompressionStream) return note('브라우저가 오래돼 내용을 풀 수 없습니다. 업데이트 후 다시 여세요.');
+    var bin = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
+    var bytes = Uint8Array.from(bin, function (c) { return c.charCodeAt(0); });
+    new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')))
+      .json()
+      .then(render)
+      .catch(function () { note('링크가 잘렸거나 손상됐습니다. 단어를 표시할 수 없습니다.'); });
+  }
+
+  $('all').onclick = function () { play(items); };
+  $('stop').onclick = stop;
+  $('slow').onclick = function () {
+    rate = rate === 0.9 ? 0.65 : 0.9;
+    $('slow').textContent = '속도: ' + (rate === 0.9 ? '보통' : '느리게');
+  };
+  window.addEventListener('hashchange', load);
+  load();
+})();
+</script>
+</body>
+</html>
